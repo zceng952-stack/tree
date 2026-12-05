@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>3D Interactive Christmas Tree</title>
+  <style>
+    body { margin: 0; overflow: hidden; background: #04040c; font-family: sans-serif; }
+    #ui {
+      position: fixed; top: 16px; left: 16px; z-index: 10;
+      color: #fff; background: rgba(15, 15, 30, 0.75); padding: 14px; border-radius: 12px;
+      border: 1px solid rgba(255, 215, 0, 0.4); backdrop-filter: blur(6px);
+      max-width: 260px;
+    }
+    button {
+      display: block; width: 100%; margin-top: 10px; padding: 10px;
+      background: linear-gradient(135deg, #ffd166, #ffb703); color: #111;
+      font-weight: bold; border: none; border-radius: 8px; cursor: pointer; font-size: 14px;
+    }
+    #video {
+      position: fixed; bottom: 16px; right: 16px; width: 130px; height: 98px;
+      border-radius: 10px; transform: scaleX(-1); border: 2px solid #ffb703;
+      display: none; object-fit: cover; z-index: 10;
+    }
+    #status { font-size: 12px; color: #ffe599; margin-top: 8px; line-height: 1.4; }
+  </style>
+</head>
+<body>
+  <div id="ui">
+    <div>🎄 <b>3D Interactive Tree</b></div>
+    <button id="camBtn">📷 Enable Camera</button>
+    <div id="status">Open palm: Scatter | Fist: Gather | Move hand: Rotate (or drag screen)</div>
+  </div>
+  <video id="video" playsinline muted></video>
+
+  <script>
+    const CDN = "https://" + "cdn.jsdelivr.net/npm/";
+    function loadScript(path) {
+      return new Promise((resolve) => {
+        const s = document.createElement("script");
+        s.src = CDN + path;
+        s.onload = resolve;
+        document.head.appendChild(s);
+      });
+    }
+
+    async function initApp() {
+      await loadScript("three@0.128.0/build/three.min.js");
+      await loadScript("@mediapipe/hands@0.4.1646424915/hands.js");
+
+      const scene = new THREE.Scene();
+      const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 1000);
+      camera.position.set(0, 7, 29);
+
+      const renderer = new THREE.WebGLRenderer({ antialias: true });
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+      document.body.appendChild(renderer.domElement);
+
+      const treeGroup = new THREE.Group();
+      scene.add(treeGroup);
+
+      const COUNT = 1800;
+      const geometry = new THREE.BufferGeometry();
+      const positions = new Float32Array(COUNT * 3);
+      const treeTargets = new Float32Array(COUNT * 3);
+      const scatterTargets = new Float32Array(COUNT * 3);
+      const colors = new Float32Array(COUNT * 3);
+
+      for (let i = 0; i < COUNT; i++) {
+        const ratio = i / COUNT;
+        const angle = ratio * Math.PI * 24;
+        const radius = (1 - ratio) * 8.2 + (Math.random() - 0.5) * 0.8;
+        const y = ratio * 18 - 8;
+
+        treeTargets[i * 3] = Math.cos(angle) * radius;
+        treeTargets[i * 3 + 1] = y;
+        treeTargets[i * 3 + 2] = Math.sin(angle) * radius;
+
+        scatterTargets[i * 3] = (Math.random() - 0.5) * 48;
+        scatterTargets[i * 3 + 1] = (Math.random() - 0.5) * 38;
+        scatterTargets[i * 3 + 2] = (Math.random() - 0.5) * 48;
+
+        positions[i * 3] = treeTargets[i * 3];
+        positions[i * 3 + 1] = treeTargets[i * 3 + 1];
+        positions[i * 3 + 2] = treeTargets[i * 3 + 2];
+
+        const color = new THREE.Color(Math.random() > 0.35 ? 0xffe066 : 0x70e000);
+        colors[i * 3] = color.r;
+        colors[i * 3 + 1] = color.g;
+        colors[i * 3 + 2] = color.b;
+      }
+
+      geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+      geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+      const particles = new THREE.Points(geometry, new THREE.PointsMaterial({ size: 0.24, vertexColors: true }));
+      treeGroup.add(particles);
+
+      const star = new THREE.Mesh(
+        new THREE.OctahedronGeometry(1.2, 0),
+        new THREE.MeshBasicMaterial({ color: 0xfff3b0 })
+      );
+      star.position.set(0, 10.8, 0);
+      treeGroup.add(star);
+
+      const sprites = [];
+      const img = new Image();
+      img.src = './frog.png';
+      img.onload = () => {
+        const canvas = document.createElement('canvas');
+        canvas.width = img.width;
+        canvas.height = img.height;
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(img, 0, 0);
+
+        const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+        const d = imgData.data;
+        for (let i = 0; i < d.length; i += 4) {
+          const r = d[i], g = d[i + 1], b = d[i + 2];
+          const isGrayOrWhite = Math.abs(r - g) < 18 && Math.abs(g - b) < 18 && r > 180;
+          if (isGrayOrWhite) {
+            d[i + 3] = 0;
+          }
+        }
+        ctx.putImageData(imgData, 0, 0);
+
+        const texture = new THREE.CanvasTexture(canvas);
+        const totalFrogs = 48;
+        for (let i = 0; i < totalFrogs; i++) {
+          const ratio = i / totalFrogs;
+          const angle = ratio * Math.PI * 13;
+          const radius = (1 - ratio) * 7.6 + 0.4;
+          const y = ratio * 16.5 - 7.5;
+
+          const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture }));
+          sprite.scale.set(2.1, 2.1, 1);
+
+          const tx = Math.cos(angle) * radius;
+          const tz = Math.sin(angle) * radius;
+          sprite.position.set(tx, y, tz);
+          treeGroup.add(sprite);
+
+          sprites.push({
+            mesh: sprite,
+            treePos: new THREE.Vector3(tx, y, tz),
+            scatterPos: new THREE.Vector3(
+              (Math.random() - 0.5) * 42,
+              (Math.random() - 0.5) * 32,
+              (Math.random() - 0.5) * 42
+            )
+          });
+        }
+      };
+
+      let isScattered = false;
+      let targetRotY = 0;
+      const videoEl = document.getElementById('video');
+      const statusEl = document.getElementById('status');
+
+      const hands = new Hands({
+        locateFile: (file) => CDN + `@mediapipe/hands@0.4.1646424915/${file}`
+      });
+      hands.setOptions({ maxNumHands: 1, modelComplexity: 0, minDetectionConfidence: 0.55 });
+
+      hands.onResults((results) => {
+        if (results.multiHandLandmarks && results.multiHandLandmarks.length > 0) {
+          const lm = results.multiHandLandmarks[0];
+          const tips = [8, 12, 16, 20];
+          let avgDist = 0;
+          tips.forEach(idx => {
+            avgDist += Math.hypot(lm[idx].x - lm[0].x, lm[idx].y - lm[0].y);
+          });
+          avgDist /= 4;
+
+          isScattered = avgDist > 0.28;
+          targetRotY = (0.5 - lm[9].x) * 4.5;
+          statusEl.innerText = isScattered ? "✋ Open Palm: Scatter!" : "✊ Fist: Gather!";
+        }
+      });
+
+      document.getElementById('camBtn').addEventListener('click', async () => {
+        try {
+          statusEl.innerText = "Requesting camera permission...";
+          const stream = await navigator.mediaDevices.getUserMedia({
+            video: { facingMode: "user", width: 320, height: 240 },
+            audio: false
+          });
+          videoEl.srcObject = stream;
+          videoEl.style.display = 'block';
+          await videoEl.play();
+          statusEl.innerText = "Loading hand model (3~5s)...";
+
+          async function detectLoop() {
+            if (videoEl.readyState >= 2) {
+              await hands.send({ image: videoEl });
+            }
+            requestAnimationFrame(detectLoop);
+          }
+          detectLoop();
+        } catch (err) {
+          statusEl.innerText = "Error: " + err.name + " - " + err.message;
+        }
+      });
+
+      let touchStartX = 0;
+      window.addEventListener('touchstart', e => { touchStartX = e.touches[0].clientX; });
+      window.addEventListener('touchmove', e => {
+        const dx = e.touches[0].clientX - touchStartX;
+        targetRotY += dx * 0.01;
+        touchStartX = e.touches[0].clientX;
+      });
+      window.addEventListener('dblclick', () => { isScattered = !isScattered; });
+
+      function animate() {
+        requestAnimationFrame(animate);
+        const posAttr = geometry.attributes.position;
+
+        for (let i = 0; i < COUNT; i++) {
+          const tx = isScattered ? scatterTargets[i*3] : treeTargets[i*3];
+          const ty = isScattered ? scatterTargets[i*3+1] : treeTargets[i*3+1];
+          const tz = isScattered ? scatterTargets[i*3+2] : treeTargets[i*3+2];
+
+          posAttr.array[i*3] += (tx - posAttr.array[i*3]) * 0.08;
+          posAttr.array[i*3+1] += (ty - posAttr.array[i*3+1]) * 0.08;
+          posAttr.array[i*3+2] += (tz - posAttr.array[i*3+2]) * 0.08;
+        }
+        posAttr.needsUpdate = true;
+
+        sprites.forEach(s => {
+          const target = isScattered ? s.scatterPos : s.treePos;
+          s.mesh.position.lerp(target, 0.08);
+        });
+
+        treeGroup.rotation.y += 0.006 + (targetRotY - treeGroup.rotation.y) * 0.05;
+        star.rotation.y += 0.03;
+        renderer.render(scene, camera);
+      }
+      animate();
+
+      window.addEventListener('resize', () => {
+        camera.aspect = window.innerWidth / window.innerHeight;
+        camera.updateProjectionMatrix();
+        renderer.setSize(window.innerWidth, window.innerHeight);
+      });
+    }
+
+    initApp();
+  </script>
+</body>
+</html>
